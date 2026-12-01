@@ -1,18 +1,22 @@
 # rune-usage — Claude & ChatGPT plan usage for OpenCode Rune
 
-See what is **left** of your Claude and ChatGPT subscription limits at a glance, in the left sidebar of [OpenCode Rune](https://github.com/anomalyco/opencode-rune):
+The bottom bar of [OpenCode Rune](https://github.com/anomalyco/opencode-rune) shows the remaining limits for both subscriptions, regardless of which agent is active:
 
 ```
-✳ 5h 12% · 7d 41%    ◎ 7d 23%
+Left    Claude 39%    Codex 10%
 ```
 
-<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 99% · 7d 40%, ChatGPT 7d 23%" width="320">
+Each number is the lowest remaining share among the provider’s unexpired, general 5-hour and weekly windows. A dash means there is no current general reading; it is never treated as 0%. Click the bar for **Compact** rows with the matching window and reset countdown. Click a provider to expand all its windows and sources, or choose **Details** to see all providers at once. The view choice is remembered. Antigravity is marked **Not reported** and is never queried.
 
-Hover for a preview, or click the line to open the interactive details card. The single refresh icon at the top left checks both locally signed-in accounts (Claude Code and Codex) in parallel. Opening the card or hovering only shows cached readings. If one lookup fails, its previous observation is retained and the other result can still update.
+<img src="docs/details.png" alt="Compact bottom-bar popover with sample Claude and Codex limits, reset countdowns, and unreported Antigravity usage" width="351">
+
+To keep the original sidebar badges and hover preview, turn off **Settings → Plugins → Usage → Show usage in the bottom bar**.
+
+<img src="docs/sidebar.png" alt="Optional sidebar: Claude and ChatGPT with separate 5-hour and weekly readings" width="320">
+
+The refresh icon checks both locally signed-in accounts (Claude Code and Codex) in parallel. Opening the card or changing views only reads cached account data. If one lookup fails, its previous observation is retained and the other result can still update.
 
 After a successful check, the ChatGPT badge shows that account's last checked value. A reading from OpenCode's own OpenAI connection, if available, stays separate in the details: the two logins may differ. A failed check keeps the previous value and its original timestamp.
-
-<img src="docs/details.png" alt="Details card with remaining share, reset times and sources" width="300">
 
 Figures turn yellow at 25% left and red at 10% left. After the 5-hour reset time passes, `5h ↻` stays in the sidebar until a new reading replaces it. Dates follow the app's language.
 
@@ -52,9 +56,9 @@ Following `#main`, OpenCode checks for updates at startup and every 24 hours and
 
 Or copy the `server/` folder to `~/.config/opencode/plugins/plan-usage/`.
 
-### 2. Sidebar part (OpenCode Rune)
+### 2. Desktop part (OpenCode Rune)
 
-Copy `rune/plan-usage/` into Rune's plugin folder:
+Download `rune-usage-desktop-1.3.0.zip` from the [1.3.0 release](https://github.com/nobadwordss/rune-usage/releases/tag/v1.3.0) and extract its `plan-usage/` folder into Rune’s plugin directory, or copy `rune/plan-usage/` from this repository:
 
 | OS | Folder |
 |---|---|
@@ -69,13 +73,15 @@ Restart Rune and choose **Enable** when it asks *Enable plugin "Usage"?*. Rune a
 In its data folder (`$XDG_DATA_HOME/opencode-plan-usage` on Linux, `~/Library/Application Support/opencode-plan-usage` on macOS, `%LOCALAPPDATA%\opencode-plan-usage` on Windows):
 
 - `state.json` — the latest figures (percentages, reset times, plan type, source and observation time) and a shared lookup marker to deduplicate concurrent checks. No tokens, no conversation content.
-- `ui-errors.log` — the sidebar part's own Luau errors, if any (capped at 64 KB).
+- `ui-errors.log` — the desktop part's own Luau errors, if any (capped at 64 KB).
 
 ## Languages
 
 English, Japanese, Korean, Simplified Chinese and Traditional Chinese. Dates follow the app's language.
 
 ## Credits
+
+The desktop plugin adapts Orca’s reset countdown formatting and Codex rate-limit window duration tolerance. See [source attribution and MIT notice](rune/plan-usage/THIRD-PARTY-NOTICES.txt).
 
 Logos from [Simple Icons](https://simpleicons.org) (CC0 1.0). Claude and OpenAI logos are trademarks of their respective owners and are used only to identify each service.
 

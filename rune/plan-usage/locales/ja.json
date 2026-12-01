@@ -26,5 +26,15 @@
   "lookup.failed": "{{provider}} の残量を取得できませんでした。",
   "lookup.reset": "リセット時刻を経過 · 再度確認してください",
   "source.codex-account": "Codex アカウント照会",
-  "source.claude-account": "Claude アカウント照会"
+  "source.claude-account": "Claude アカウント照会",
+  "remaining": "残り",
+  "compact": "簡易",
+  "detailed": "詳細",
+  "noReading": "データなし",
+  "notReported": "表示なし",
+  "placement.footer": "下部バーに使用量を表示",
+  "placement.help": "オフにするとサイドバーに表示します。",
+  "duration.day": "{{count}}日",
+  "duration.hour": "{{count}}時間",
+  "duration.minute": "{{count}}分"
 }

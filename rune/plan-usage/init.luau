@@ -1,5 +1,5 @@
 --!strict
--- Usage (plan-usage): what is left of the Claude and ChatGPT plans, as a pill above the composer.
+-- Usage (plan-usage): remaining Claude and Codex limits in the footer or sidebar.
 -- Reads the server half's RPC (plan-usage.get) and redraws on its "updated" event.
 -- Passive readings are cached; the details button checks both signed-in CLIs.
 
@@ -15,6 +15,7 @@ local BADGE_GAP = 4
 
 -- Windows shown in the pill, in this order. Model-specific windows stay in the popover.
 local PILL_ORDER = { "five_hour", "weekly" }
+local PROVIDERS: { Provider } = { "claude", "chatgpt" }
 
 local function parseSnap(v: any): Snap?
     if type(v) ~= "table" or type(v.windows) ~= "table" then
@@ -52,9 +53,13 @@ local function kindOf(provider: Provider, w: Win): string?
         end
         return nil
     end
-    if w.windowMinutes == 300 then
+    -- Orca's classifyWindowDuration tolerates one minute of drift in older CLI reports.
+    -- Unknown durations remain unknown here (see THIRD-PARTY-NOTICES.txt).
+    local minutes = w.windowMinutes
+    if not minutes then return nil end
+    if math.abs(minutes - 300) <= 1 then
         return "five_hour"
-    elseif w.windowMinutes == 10080 then
+    elseif math.abs(minutes - 10080) <= 1 then
         return "weekly"
     end
     return nil
@@ -85,6 +90,10 @@ return plugin.defineWindow(function(ctx)
     local Composer = ctx:GetService("Composer")
     local I18n = ctx:GetService("I18n")
     local System = ctx:GetService("System")
+    local Store = ctx:GetService("Store")
+    local inFooter = Store:Value("showInFooter", true)
+    local detailed = Store:Value("showAllDetails", false)
+    local expanded: Provider? = nil
 
     -- Luau errors go to the server half's log (ui-errors.log in its data folder), once each.
     local reported: { [string]: boolean } = {}
@@ -252,21 +261,26 @@ return plugin.defineWindow(function(ctx)
         return I18n:T("updated", { when = updated, source = label })
     end
 
-    local function providerTitle(provider: Provider, snap: Snap): string
+    local function providerTitle(provider: Provider, snap: Snap?): string
         if provider == "claude" then
             return "Claude"
         end
-        local plan = snap.plan
+        local plan = if snap then snap.plan else nil
         if plan and plan ~= "" then
-            return `ChatGPT {string.upper(string.sub(plan, 1, 1))}{string.sub(plan, 2)}`
+            return `Codex · {string.upper(string.sub(plan, 1, 1))}{string.sub(plan, 2)}`
         end
-        return "ChatGPT"
+        return "Codex"
+    end
+
+    local function remainingBar(w: Win, width: number): UiNode
+        return ui.box({ key = "track", w = width, h = 4, radius = 2, fill = "surface-3", clip = true }, {
+            ui.box({ key = "fill", w = math.floor(width * leftExact(w) / 100 + 0.5), h = 4, radius = 2, fill = colorFor(leftShown(w)) }),
+        })
     end
 
     local function windowBlock(provider: Provider, w: Win, source: string): UiNode
         local isExpired = expired(w)
         local remaining = leftShown(w)
-        local filled = math.floor(BAR_WIDTH * leftExact(w) / 100 + 0.5)
         local valueText = if isExpired then I18n:T("left.unknown") else I18n:T("left", { percent = remaining })
         local valueColor: Color = if isExpired
             then "text-weaker"
@@ -280,12 +294,7 @@ return plugin.defineWindow(function(ctx)
             }),
         }
         if not isExpired then
-            table.insert(
-                children,
-                ui.box({ key = "track", w = BAR_WIDTH, h = 4, radius = 2, fill = "surface-3", clip = true }, {
-                    ui.box({ key = "fill", w = math.max(filled, 0), h = 4, radius = 2, fill = colorFor(remaining) }),
-                })
-            )
+            table.insert(children, remainingBar(w, BAR_WIDTH))
         end
         local reset = resetText(provider, w, source)
         if reset then
@@ -294,11 +303,12 @@ return plugin.defineWindow(function(ctx)
         return ui.col({ key = `{provider}.{w.key}`, w = "full", gap = 3 }, children)
     end
 
-    local function section(provider: Provider, snap: Snap?, sectionKey: string?): UiNode?
+    local function section(provider: Provider, snap: Snap?, sectionKey: string?, hideTitle: boolean?): UiNode?
         if not snap then return nil end
-        local children: { UiNode } = {
-            ui.text(providerTitle(provider, snap), { key = "title", size = 12, weight = "semibold", color = "text-strong" }),
-        }
+        local children: { UiNode } = {}
+        if not hideTitle then
+            table.insert(children, ui.text(providerTitle(provider, snap), { key = "title", size = 12, weight = "semibold", color = "text-strong" }))
+        end
         for _, w in snap.windows do
             table.insert(children, windowBlock(provider, w, snap.source))
         end
@@ -404,42 +414,127 @@ return plugin.defineWindow(function(ctx)
         })
     end
 
-    -- The "more info" card beside the line: each window with what is left, when it resets, and the source.
+    -- One number per provider: the most restrictive *current general* window.
+    -- Use the very same window for the row's countdown; model-specific pools stay in details.
+    local function headline(provider: Provider, snap: Snap?): Win?
+        local best: Win? = nil
+        if snap then
+            for _, w in snap.windows do
+                if kindOf(provider, w) and not expired(w) and (not best or leftExact(w) < leftExact(best)) then
+                    best = w
+                end
+            end
+        end
+        return best
+    end
+
+    -- Luau adaptation of Orca's formatResetDuration: floor to whole units and omit a
+    -- zero trailing unit, so 23h 59m never becomes 1d early. See THIRD-PARTY-NOTICES.txt.
+    local function resetIn(w: Win): string?
+        if not w.resetsAt then return nil end
+        local seconds = w.resetsAt - nowSeconds()
+        if seconds <= 0 then return nil end
+        local minutes = math.floor(seconds / 60)
+        if minutes < 60 then
+            return I18n:T("duration.minute", { count = minutes })
+        end
+        local hours = minutes // 60
+        if hours >= 24 then
+            local days = I18n:T("duration.day", { count = hours // 24 })
+            local extraHours = hours % 24
+            return if extraHours == 0 then days else days .. " " .. I18n:T("duration.hour", { count = extraHours })
+        end
+        local hourText = I18n:T("duration.hour", { count = hours })
+        local extraMinutes = minutes % 60
+        return if extraMinutes == 0 then hourText else hourText .. " " .. I18n:T("duration.minute", { count = extraMinutes })
+    end
+
+    local function summary(provider: Provider, snap: Snap?, view: View?): UiNode
+        local w = headline(provider, snap)
+        local providerName = if provider == "claude" then "Claude" else "Codex"
+        local value = if w then tostring(leftShown(w)) .. "%" else "—"
+        local parts = {
+            ui.icon(if provider == "claude" then "claude" else "openai", { size = 13, color = LOGO_COLOR[provider] }),
+            ui.text(if view then providerTitle(provider, snap) else providerName, { size = 12, color = "text-base" }),
+        }
+        if view then
+            table.insert(parts, ui.spacer())
+            if w then
+                local countdown = resetIn(w)
+                local window = windowName(provider, w)
+                table.insert(parts, ui.text(if countdown then window .. " · " .. countdown else window, { size = 11, color = "text-weak" }))
+                table.insert(parts, remainingBar(w, 32))
+            else
+                value = I18n:T(if snap then "left.unknown" else "noReading")
+            end
+        end
+        local valueColor: Color = if w and leftShown(w) <= 25 then colorFor(leftShown(w)) else "text-base"
+        table.insert(parts, ui.text(value, { key = "value", size = 12, weight = "medium", color = valueColor }))
+        if not view or not snap then
+            return ui.row({ key = provider, w = if view then "full" else nil, align = "center", gap = BADGE_GAP }, parts)
+        end
+        table.insert(parts, ui.icon(if expanded == provider then "chevron-down" else "chevron-right", { size = 12 }))
+        return ui.row({
+            key = provider .. "-summary", w = "full", align = "center", gap = BADGE_GAP,
+            py = 4, hover = "surface-hover", cursor = "pointer", role = "button",
+            label = providerTitle(provider, snap) .. " · " .. I18n:T("detailed"),
+            onPress = view:Handler(function()
+                expanded = if expanded == provider then nil else provider
+                changed:Fire()
+            end),
+        }, parts)
+    end
+
     local function infoCard(view: View?): UiNode
         local children: { UiNode } = {}
-        if view and canLookupAll then
-            local label = I18n:T("lookup.button")
-            table.insert(children, ui.row({ key = "card-actions", w = "full", align = "center" }, {
-                ui.iconButton({
+        local showAll = not view or detailed:Get()
+        if view then
+            local controls: { UiNode } = {}
+            for _, mode in { "compact", "detailed" } do
+                local full = mode == "detailed"
+                table.insert(controls, ui.button({
+                    key = mode, text = I18n:T(mode), size = "small",
+                    variant = if full == showAll then "neutral" else "ghost", pressed = full == showAll,
+                    onPress = view:Handler(function()
+                        detailed:Set(full)
+                        expanded = nil
+                        changed:Fire()
+                    end),
+                }))
+            end
+            table.insert(controls, ui.spacer())
+            if canLookupAll then
+                local label = I18n:T("lookup.button")
+                table.insert(controls, ui.iconButton({
                     key = "lookup-all", icon = "refresh", variant = "ghost", size = "small",
                     label = label, help = label, disabled = lookingUp, onPress = view:Handler(lookupAll),
-                }),
-            }))
+                }))
+            end
+            table.insert(children, ui.row({ key = "card-actions", w = "full", align = "center", gap = 4 }, controls))
         end
-        local claude = section("claude", state.claude)
-        local gpt = section("chatgpt", state.chatgpt)
-        if claude then
-            table.insert(children, claude)
+        for _, provider in PROVIDERS do
+            local snap = state[provider]
+            if not showAll or not snap then
+                table.insert(children, summary(provider, snap, view))
+            end
+            if showAll or expanded == provider then
+                local block = section(provider, snap, provider .. "-windows", not showAll)
+                if block then table.insert(children, block) end
+                if provider == "chatgpt" then
+                    local response = section(provider, state.openaiResponse, "openai-response")
+                    if response then table.insert(children, response) end
+                end
+            end
         end
-        if claude and gpt then
-            table.insert(children, ui.divider({ key = "divider" }))
-        end
-        if gpt then
-            table.insert(children, gpt)
-        end
+        table.insert(children, ui.row({ key = "antigravity", w = "full", align = "center", gap = 8 }, {
+            ui.text("Antigravity", { size = 12, color = "text-weak" }), ui.spacer(),
+            ui.text(I18n:T("notReported"), { size = 11, color = "text-weaker" }),
+        }))
         if view and (claudeLookupFailed or codexLookupFailed) then
             local provider = if not claudeLookupFailed then "Codex" elseif not codexLookupFailed then "Claude" else "Claude / Codex"
             table.insert(children, ui.text(I18n:T("lookup.failed", { provider = provider }), {
                 key = "lookup-error", size = 11, color = "status-warning",
             }))
-        end
-        local openai = section("chatgpt", state.openaiResponse, "openai-response")
-        if openai then
-            table.insert(children, ui.divider({ key = "openai-divider" }))
-            table.insert(children, openai)
-        end
-        if not claude and not gpt then
-            table.insert(children, ui.text(I18n:T("empty"), { key = "empty", size = 12, color = "text-weaker" }))
         end
         if failed then
             local since = if lastOkMs > 0 then I18n:Date(lastOkMs, "time") else "?"
@@ -449,19 +544,62 @@ return plugin.defineWindow(function(ctx)
             )
         end
         return ui.col({
-            key = "usage-info", w = if view then "full" else BAR_WIDTH + 24, pad = 12, gap = 10,
+            key = "usage-info", w = if view then 336 else BAR_WIDTH + 24, maxH = 420, scrollY = true, pad = 12, gap = 10,
             fill = "bg-base", radius = 8, border = if view then "border-weak" else nil,
         }, children)
     end
 
-    -- Tooltip contents are inert in Rune. A click opens the same details as an interactive popover.
+    ctx:AddSetting({
+        id = "show-in-footer", title = I18n:T("placement.footer"), description = I18n:T("placement.help"),
+        render = function(view)
+            return ui.switch({
+                checked = inFooter:Get(), label = I18n:T("placement.footer"),
+                onChange = view:Handler(function(event)
+                    if event.checked ~= nil then inFooter:Set(event.checked) end
+                end),
+            })
+        end,
+    })
+    inFooter.Changed:Connect(function()
+        if Popover:IsOpen("details") then Popover:Close() end
+        changed:Fire()
+    end)
+
+    -- Tooltip contents are inert in Rune. A click opens the interactive popover.
     ctx:AddPopover({
         id = "details",
         title = I18n:T("title"),
-        width = BAR_WIDTH + 32,
+        width = 340,
         render = function(view)
-            return view:Memo("details", `{changed:Version()}:{I18n:Locale().id}`, function()
+            return view:Memo("details", `{changed:Version()}:{detailed:Version()}:{I18n:Locale().id}`, function()
                 return infoCard(view)
+            end)
+        end,
+    })
+
+    local function toggleDetails(anchor: string, side: Side)
+        if not Popover:IsOpen("details") then refresh(false) end
+        Popover:Toggle({ id = "details", anchorKey = anchor, side = side, align = "start", gap = 6 })
+        changed:Fire()
+    end
+
+    ctx:AddSlot({
+        id = "footer", at = "window.bottom",
+        render = function(view)
+            if not inFooter:Get() or not isThisMachine(Servers:Current()) then return nil end
+            local infoOpen = Popover:IsOpen("details")
+            return view:Memo("usage-footer", `{changed:Version()}:{I18n:Locale().id}:{infoOpen}`, function()
+                local groups = { ui.text(I18n:T("remaining"), { size = 11, color = "text-weak" }) }
+                for _, provider in PROVIDERS do
+                    table.insert(groups, summary(provider, state[provider], nil))
+                end
+                return ui.row({ key = "usage-footer-strip", w = "full", align = "center" }, {
+                    ui.row({
+                        key = "usage-footer", align = "center", gap = 10, px = 8, py = 2,
+                        hover = "surface-hover", selected = infoOpen, role = "button", cursor = "pointer",
+                        label = I18n:T("title"), onPress = view:Handler(function() toggleDetails("usage-footer", "top") end),
+                    }, groups),
+                })
             end)
         end,
     })
@@ -474,7 +612,7 @@ return plugin.defineWindow(function(ctx)
             render = function(view, props)
                 -- The figures are this machine's accounts: hide them only for a server on another machine.
                 -- (The app's own server is not always keyed "local", e.g. "sidecar".)
-                if not isThisMachine(props.server) then
+                if inFooter:Get() or not isThisMachine(props.server) then
                     return nil
                 end
                 if not state.claude and not state.chatgpt and not failed and not canLookupAll then
@@ -514,9 +652,7 @@ return plugin.defineWindow(function(ctx)
                             role = "button",
                             label = I18n:T("title"),
                             onPress = view:Handler(function()
-                                if not Popover:IsOpen("details") then refresh(false) end
-                                Popover:Toggle({ id = "details", anchorKey = "usage-sidebar", side = "right", align = "start", gap = 8 })
-                                changed:Fire()
+                                toggleDetails("usage-sidebar", "right")
                             end),
                         }, items)
                         return ui.tooltip(

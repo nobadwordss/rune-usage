@@ -26,5 +26,15 @@
   "lookup.failed": "{{provider}} 한도를 조회하지 못했습니다.",
   "lookup.reset": "리셋 시각 지남 · 다시 조회해 주세요",
   "source.codex-account": "Codex 계정 조회",
-  "source.claude-account": "Claude 계정 조회"
+  "source.claude-account": "Claude 계정 조회",
+  "remaining": "남음",
+  "compact": "간략",
+  "detailed": "상세",
+  "noReading": "측정값 없음",
+  "notReported": "표시 안 함",
+  "placement.footer": "하단바에 사용량 표시",
+  "placement.help": "끄면 사이드바에 표시합니다.",
+  "duration.day": "{{count}}일",
+  "duration.hour": "{{count}}시간",
+  "duration.minute": "{{count}}분"
 }

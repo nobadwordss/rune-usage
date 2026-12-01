@@ -26,5 +26,15 @@
   "lookup.failed": "无法查询 {{provider}} 的额度。",
   "lookup.reset": "已过重置时间 · 请重新查询",
   "source.codex-account": "Codex 账户查询",
-  "source.claude-account": "Claude 账户查询"
+  "source.claude-account": "Claude 账户查询",
+  "remaining": "剩余",
+  "compact": "简略",
+  "detailed": "详细",
+  "noReading": "暂无数据",
+  "notReported": "不显示",
+  "placement.footer": "在底栏显示用量",
+  "placement.help": "关闭后改为在侧栏显示。",
+  "duration.day": "{{count}}天",
+  "duration.hour": "{{count}}小时",
+  "duration.minute": "{{count}}分钟"
 }

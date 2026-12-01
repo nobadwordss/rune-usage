@@ -29,5 +29,15 @@
   "lookup.failed": "Could not refresh limits for {{provider}}.",
   "lookup.reset": "Reset time passed · check account again",
   "source.codex-account": "Codex account lookup",
-  "source.claude-account": "Claude account lookup"
+  "source.claude-account": "Claude account lookup",
+  "remaining": "Left",
+  "compact": "Compact",
+  "detailed": "Details",
+  "noReading": "No reading",
+  "notReported": "Not reported",
+  "placement.footer": "Show usage in the bottom bar",
+  "placement.help": "Turn off to use the sidebar instead.",
+  "duration.day": "{{count}}d",
+  "duration.hour": "{{count}}h",
+  "duration.minute": "{{count}}m"
 }
