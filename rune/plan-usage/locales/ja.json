@@ -1,6 +1,6 @@
 {
   "short.five_hour": "5h",
-  "short.weekly": "W",
+  "short.weekly": "7d",
   "title": "プランの残量",
   "pill.error": "使用量を取得できません",
   "window.five_hour": "5時間",
@@ -13,7 +13,7 @@
   "left": "残り {{percent}}%",
   "left.unknown": "新しい値を待っています",
   "reset.at": "{{when}} にリセット ({{rel}})",
-  "reset.passed": "リセット済み · 次の応答で更新",
+  "reset.passed": "リセット時刻を経過 · 次の {{provider}} の応答で更新",
   "updated": "最終更新 {{when}} · {{source}}",
   "source.claude-code": "Claude Code",
   "source.chatgpt-response": "OpenCode",

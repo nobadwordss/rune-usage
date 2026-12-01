@@ -3,16 +3,16 @@
 See what is **left** of your Claude and ChatGPT subscription limits at a glance, in the left sidebar of [OpenCode Rune](https://github.com/anomalyco/opencode-rune):
 
 ```
-✳ 5h 12% · W 41%    ◎ W 23%
+✳ 5h 12% · 7d 41%    ◎ 7d 23%
 ```
 
-<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 3% · W 40%, ChatGPT W 23%" width="320">
+<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 3% · 7d 40%, ChatGPT 7d 23%" width="320">
 
 Hover or click the line for details: each window's remaining share, when it resets, and where the figure came from.
 
 <img src="docs/details.png" alt="Details card with remaining share, reset times and sources" width="300">
 
-Figures turn yellow at 25% left and red at 10% left. Dates follow the app's language.
+Figures turn yellow at 25% left and red at 10% left. After the 5-hour reset time passes, `5h ↻` stays in the sidebar until a new reading replaces it. Dates follow the app's language.
 
 > Unofficial. Not affiliated with or endorsed by Anthropic, OpenAI or the OpenCode team.
 
@@ -68,7 +68,7 @@ In its data folder (`$XDG_DATA_HOME/opencode-plan-usage` on Linux, `~/Library/Ap
 
 ## Languages
 
-English, Japanese, Simplified Chinese and Traditional Chinese. Dates follow the app's language.
+English, Japanese, Korean, Simplified Chinese and Traditional Chinese. Dates follow the app's language.
 
 ## Credits
 

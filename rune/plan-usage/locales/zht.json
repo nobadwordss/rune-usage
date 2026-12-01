@@ -1,6 +1,6 @@
 {
   "short.five_hour": "5h",
-  "short.weekly": "W",
+  "short.weekly": "7d",
   "title": "方案剩餘用量",
   "pill.error": "無法取得用量",
   "window.five_hour": "5 小時",
@@ -13,7 +13,7 @@
   "left": "剩餘 {{percent}}%",
   "left.unknown": "等待新資料",
   "reset.at": "{{when}} 重設（{{rel}}）",
-  "reset.passed": "已重設 · 下次回覆後更新",
+  "reset.passed": "已過重設時間 · {{provider}} 下次回覆後更新",
   "updated": "更新於 {{when}} · {{source}}",
   "source.claude-code": "Claude Code",
   "source.chatgpt-response": "OpenCode",

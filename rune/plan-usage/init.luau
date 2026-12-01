@@ -11,6 +11,7 @@ type Snap = { windows: { Win }, updatedAt: number, source: string, plan: string?
 type Provider = "claude" | "chatgpt"
 
 local BAR_WIDTH = 240
+local BADGE_GAP = 4
 
 -- Windows shown in the pill, in this order. Model-specific windows stay in the popover.
 local PILL_ORDER = { "five_hour", "weekly" }
@@ -198,14 +199,14 @@ return plugin.defineWindow(function(ctx)
         return w.key
     end
 
-    local function resetText(w: Win): string?
+    local function resetText(provider: Provider, w: Win): string?
         local at = w.resetsAt
         if not at then
             return nil
         end
         local diff = at - nowSeconds()
         if diff <= 0 then
-            return I18n:T("reset.passed")
+            return I18n:T("reset.passed", { provider = if provider == "claude" then "Claude" else "ChatGPT" })
         end
         local when = I18n:Date(at * 1000, if diff < 20 * 3600 then "time" else "monthDayTime")
         local rel: string
@@ -265,7 +266,7 @@ return plugin.defineWindow(function(ctx)
                 })
             )
         end
-        local reset = resetText(w)
+        local reset = resetText(provider, w)
         if reset then
             table.insert(children, ui.text(reset, { key = "reset", size = 11, color = "text-weaker" }))
         end
@@ -337,8 +338,7 @@ return plugin.defineWindow(function(ctx)
         chatgpt = "icon-strong",
     }
 
-    -- One provider's group on the line: logo, then "5h 17% · W 42%".
-    -- Spacing: 2 pt inside a window ("5h 17%"), 5 pt around the dot, 6 pt after the logo.
+    -- One provider's group on the line: logo, then "5h 17% · 7d 42%".
     local function lineGroup(provider: Provider, snap: Snap?): UiNode?
         if not snap then
             return nil
@@ -346,20 +346,24 @@ return plugin.defineWindow(function(ctx)
         local windows: { UiNode } = {}
         for _, kind in PILL_ORDER do
             for _, w in snap.windows do
-                if kindOf(provider, w) == kind and not expired(w) then
+                if kindOf(provider, w) == kind then
+                    local isExpired = expired(w)
+                    if isExpired and kind ~= "five_hour" then
+                        continue
+                    end
                     if #windows > 0 then
                         table.insert(windows, ui.text("·", { key = `dot{#windows}`, size = 12, color = "text-weaker" }))
                     end
                     local remaining = leftShown(w)
                     table.insert(
                         windows,
-                        ui.row({ key = kind, align = "center", gap = 2 }, {
+                        ui.row({ key = kind, align = "center", gap = BADGE_GAP }, {
                             ui.text(I18n:T(`short.{kind}`), { key = "name", size = 12, color = "text-weak" }),
-                            ui.text(`{remaining}%`, {
+                            ui.text(if isExpired then "↻" else `{remaining}%`, {
                                 key = "value",
                                 size = 12,
                                 weight = "medium",
-                                color = if remaining <= 25 then colorFor(remaining) else "text-base",
+                                color = if isExpired then "text-weaker" elseif remaining <= 25 then colorFor(remaining) else "text-base",
                             }),
                         })
                     )
@@ -370,14 +374,14 @@ return plugin.defineWindow(function(ctx)
         if #windows == 0 then
             table.insert(windows, ui.text("–", { key = "waiting", size = 12, color = "text-weaker" }))
         end
-        return ui.row({ key = provider, align = "center", gap = 6 }, {
+        return ui.row({ key = provider, align = "center", gap = BADGE_GAP }, {
             ui.icon(if provider == "claude" then "claude" else "openai", {
                 key = "logo",
                 size = 13,
                 color = LOGO_COLOR[provider],
                 label = if provider == "claude" then "Claude" else "ChatGPT",
             }),
-            ui.row({ key = "windows", align = "center", gap = 5 }, windows),
+            ui.row({ key = "windows", align = "center", gap = BADGE_GAP }, windows),
         })
     end
 
@@ -468,7 +472,7 @@ return plugin.defineWindow(function(ctx)
                             key = "usage-sidebar",
                             w = "full",
                             align = "center",
-                            gap = 14,
+                            gap = 12,
                             px = 10,
                             py = 6,
                             radius = 6,
