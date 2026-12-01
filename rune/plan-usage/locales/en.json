@@ -1,5 +1,7 @@
 {
-  "title": "Plan usage left",
+  "autoRefresh.title": "Automatically refresh usage",
+  "autoRefresh.help": "Check both signed-in accounts every 5 minutes while a local Rune window is open.",
+  "title": "Plan usage",
   "pill.error": "Usage unavailable",
   "short.five_hour": "5h",
   "short.weekly": "7d",
@@ -31,6 +33,9 @@
   "source.codex-account": "Codex account lookup",
   "source.claude-account": "Claude account lookup",
   "remaining": "Left",
+  "used": "Used",
+  "used.percent": "{{percent}}% used",
+  "mode.toggle": "Switch between remaining and used",
   "compact": "Compact",
   "detailed": "Details",
   "noReading": "No reading",

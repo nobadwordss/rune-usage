@@ -1,5 +1,5 @@
 id = "plan-usage"
 name = "Usage"
-version = "1.3.0"
+version = "1.5.0"
 contract = "1.15"
-description = "What is left of the Claude and ChatGPT plans, in the bottom bar or sidebar"
+description = "Claude and Codex plan limits, shown as remaining or used in the bottom bar or sidebar"

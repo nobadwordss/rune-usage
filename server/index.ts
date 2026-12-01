@@ -1,5 +1,5 @@
 // Usage (plan-usage): server half.
-// Records what is left of the Claude and ChatGPT plans from local observations, with explicit manual account lookups.
+// Records what is left of the Claude and ChatGPT plans from local observations and official CLI account checks.
 // It never reads a login token or credential file, never keeps raw payloads, and never
 // changes a request, response or frame.
 // - Claude: native.rateLimit that OpenCode attaches to session.step.ended (Claude Code's rate_limit_event).
@@ -31,6 +31,7 @@ const UI_LOG_MAX = 64 * 1024
 // The Codex CLI keeps its files in CODEX_HOME, ~/.codex by default.
 const CODEX_ROOT = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions")
 const CODEX_RESCAN_MS = 60_000
+const AUTO_REFRESH_MS = 5 * 60_000
 const CODEX_FILES = 6
 const TAIL_BLOCK = 256 * 1024
 const TAIL_MAX = 4 * 1024 * 1024
@@ -55,7 +56,7 @@ const RPC = {
       output: { type: "object" },
     },
     lookupAll: {
-      input: { type: "object", properties: {}, additionalProperties: false },
+      input: { type: "object", properties: { automatic: { type: "boolean" } }, additionalProperties: false },
       output: { type: "object" },
     },
     // The desktop half reports its own Luau errors here so they can be read from a file.
@@ -236,19 +237,24 @@ function accountSnapshot(result: any): Snap | undefined {
 }
 
 // Each account has its own reservation so old Codex-only clients can share a combined check.
-async function lookupAccount(provider: "claude" | "codex"): Promise<boolean> {
+async function lookupAccount(provider: "claude" | "codex", automatic = false): Promise<boolean> {
   const marker = provider === "claude" ? "claudeLookup" : "lookup"
   const account = provider === "claude" ? "claudeAccount" : "codexAccount"
   const id = randomUUID()
   const lookup = await withLock(async () => {
     const state = await readState()
     const previous = state[marker]
-    if (previous && previous.ok === undefined && Date.now() - previous.startedAt < 15_000) return previous
+    if (previous) {
+      const age = Date.now() - previous.startedAt
+      if (age >= 0 && age < 15_000 && previous.ok === undefined) return previous
+      if (automatic && age >= 0 && age < AUTO_REFRESH_MS && previous.ok !== undefined) return previous
+    }
     state[marker] = { id, startedAt: Date.now() }
     await writeState(state)
     return state[marker]
   })
   if (lookup.id !== id) {
+    if (lookup.ok !== undefined) return lookup.ok
     while (Date.now() - lookup.startedAt < 15_000) {
       const state = await readState()
       const current = state[marker]
@@ -441,7 +447,7 @@ export default {
           claude: (state.claudeAccount?.updatedAt ?? 0) > (state.claude?.updatedAt ?? 0) ? state.claudeAccount : state.claude ?? null,
           chatgpt: state.codexAccount ?? passive ?? null,
           openaiResponse: state.codexAccount ? state.chatgpt ?? null : null,
-          canLookup: true, canLookupAll: true, now: Date.now(), error: lastError ?? null,
+          canLookup: true, canLookupAll: true, autoRefreshIntervalMs: AUTO_REFRESH_MS, now: Date.now(), error: lastError ?? null,
         }
       },
       lookup: async () => {
@@ -449,9 +455,10 @@ export default {
         if (ok) await registration.events.emit("updated", { provider: "chatgpt" })
         return { ok }
       },
-      lookupAll: async () => {
+      lookupAll: async (input?: { automatic?: boolean }) => {
+        const automatic = input?.automatic === true
         const [claude, codex] = await Promise.all([
-          lookupAccount("claude").catch(() => false), lookupAccount("codex").catch(() => false),
+          lookupAccount("claude", automatic).catch(() => false), lookupAccount("codex", automatic).catch(() => false),
         ])
         if (claude || codex) await registration.events.emit("updated", { provider: "all" })
         return { claude, codex }

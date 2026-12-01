@@ -56,7 +56,7 @@ function readReply(
 
 export function readCodexLimits(): Promise<unknown> {
   let expected = 1
-  const initialize = { method: "initialize", id: 1, params: { clientInfo: { name: "plan_usage", version: "1.2.0" } } }
+  const initialize = { method: "initialize", id: 1, params: { clientInfo: { name: "plan_usage", version: "1.3.0" } } }
   return readReply("codex", ["app-server", "--listen", "stdio://"], initialize, (message, send) => {
     if (message?.id !== expected || message.method) return
     if (message.error || !message.result) throw new Error("Codex RPC failed")

@@ -93,8 +93,24 @@ rl.on("line", line => {
   assert.equal(afterBoth.claude.source, "claude-account")
   assert.deepEqual(afterBoth.claude.windows.map(w => w.usedPercent), [1, 0])
   assert.equal(afterBoth.claude.windows[0].resetsAt, 1798761600)
+  const automatic = { automatic: true }
+  const counts = async () => [await readFile(claudeCalls, "utf8"), await readFile(calls, "utf8")]
+  const beforeAuto = await counts()
+  assert.equal(afterBoth.autoRefreshIntervalMs, 5 * 60_000)
+  assert.deepEqual(await b.rpc.lookupAll(automatic), both)
+  assert.deepEqual(await counts(), beforeAuto)
+  // Only Claude is due. Two different workspaces hitting the timer still run it once.
+  const file = join(data, "state.json")
+  const saved = JSON.parse(await readFile(file, "utf8"))
+  saved.claudeLookup.startedAt -= afterBoth.autoRefreshIntervalMs
+  await writeFile(file, JSON.stringify(saved))
+  assert.deepEqual(await Promise.all([a.rpc.lookupAll(automatic), b.rpc.lookupAll(automatic)]), [both, both])
+  assert.deepEqual(await counts(), [beforeAuto[0] + "usage\n", beforeAuto[1]])
   await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { other: pool } }))
   assert.deepEqual(await a.rpc.lookupAll({}), { claude: true, codex: false })
+  const afterFailure = await counts()
+  assert.deepEqual(await b.rpc.lookupAll(automatic), { claude: true, codex: false })
+  assert.deepEqual(await counts(), afterFailure)
   assert.deepEqual((await a.rpc.get({})).chatgpt, afterBoth.chatgpt)
   await rm(claude)
   const lastClaude = (await a.rpc.get({})).claude
