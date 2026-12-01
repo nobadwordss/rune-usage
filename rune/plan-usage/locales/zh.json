@@ -17,9 +17,14 @@
   "updated": "更新于 {{when}} · {{source}}",
   "source.claude-code": "Claude Code",
   "source.chatgpt-response": "OpenCode",
-  "source.codex-cli": "Codex CLI",
+  "source.codex-cli": "Codex 日志",
   "empty": "尚未收到用量数据。",
   "error": "刷新失败 · 上次成功 {{when}}",
   "refresh": "刷新",
-  "command.refresh": "Usage: 刷新套餐剩余用量"
+  "command.refresh": "Usage: 刷新套餐剩余用量",
+  "lookup.button": "刷新全部额度（Claude 和 ChatGPT）",
+  "lookup.failed": "无法查询 {{provider}} 的额度。",
+  "lookup.reset": "已过重置时间 · 请重新查询",
+  "source.codex-account": "Codex 账户查询",
+  "source.claude-account": "Claude 账户查询"
 }

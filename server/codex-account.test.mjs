@@ -1,0 +1,111 @@
+// node --test server/codex-account.test.mjs (Node 22.18+)
+import test from "node:test"
+import assert from "node:assert/strict"
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { join, delimiter } from "node:path"
+import { tmpdir } from "node:os"
+import { setTimeout as delay } from "node:timers/promises"
+
+test("explicit lookup is coalesced; failures, absent windows and distinct logins keep their meaning", {
+  skip: process.platform === "win32" ? "fixture uses a POSIX executable" : false,
+}, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "plan-usage-test-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const setEnv = (key, value) => {
+    const saved = process.env[key]
+    process.env[key] = value
+    t.after(() => { if (saved == null) delete process.env[key]; else process.env[key] = saved })
+  }
+  setEnv("HOME", root)
+  setEnv("XDG_DATA_HOME", root)
+  setEnv("CODEX_HOME", join(root, "codex-home"))
+  setEnv("PATH", root + delimiter + process.env.PATH)
+  const data = process.platform === "darwin" ? join(root, "Library/Application Support/opencode-plan-usage") : join(root, "opencode-plan-usage")
+  await mkdir(data, { recursive: true })
+  const log = { source: "codex-cli", updatedAt: 10, windows: [{ key: "primary", usedPercent: 77, windowMinutes: 10080 }] }
+  await writeFile(join(data, "state.json"), JSON.stringify({ chatgpt: log }))
+  const fixture = join(root, "reply")
+  const calls = join(root, "calls")
+  const pool = { limitId: "codex", planType: "pro", primary: { usedPercent: 78, windowDurationMins: 10080, resetsAt: 1800000000 } }
+  await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { codex: pool } }))
+  await writeFile(join(root, "codex"), `#!/usr/bin/env node
+const fs = require("node:fs")
+const rl = require("node:readline").createInterface({ input: process.stdin })
+rl.on("line", line => {
+  const m = JSON.parse(line)
+  fs.appendFileSync(${JSON.stringify(calls)}, m.method+"\\n")
+  if (m.method === "initialize") console.log(JSON.stringify({id:1,result:{}}))
+  if (m.method === "account/rateLimits/read") setTimeout(() => console.log(JSON.stringify({id:2,result:JSON.parse(fs.readFileSync(${JSON.stringify(fixture)}))})), 150)
+})
+`, { mode: 0o700 })
+  const { default: plugin } = await import("./index.ts")
+  async function location() {
+    let rpc, headers
+    const dispose = await plugin.setup({
+      rpc: { register: async (_, methods) => { rpc = methods; return { events: { emit: async () => {} } } } },
+      event: { subscribe: async function* () {} },
+      session: { hook: (key, run) => { if (key === "http.response") headers = run } },
+    })
+    t.after(dispose)
+    return { rpc, headers }
+  }
+  const a = await location(), b = await location()
+  assert.deepEqual((await a.rpc.get({ rescan: true })).chatgpt, log)
+  await assert.rejects(readFile(calls), { code: "ENOENT" })
+  assert.deepEqual(await Promise.all([a.rpc.lookup({}), b.rpc.lookup({})]), [{ ok: true }, { ok: true }])
+  assert.equal(await readFile(calls, "utf8"), "initialize\ninitialized\naccount/rateLimits/read\n")
+  const checked = (await a.rpc.get({})).chatgpt
+  assert.equal(checked.source, "codex-account")
+  assert.equal(checked.windows.length, 1)
+  assert.equal(checked.windows[0].usedPercent, 78)
+  assert.equal(checked.windows[0].windowMinutes, 10080)
+  b.headers({ response: { headers: new Headers({ "x-codex-primary-used-percent":"13", "x-codex-primary-window-minutes":"300" }) } })
+  let state
+  for (let i = 0; i < 50; i++) {
+    state = await b.rpc.get({})
+    if (state.openaiResponse) break
+    await delay(10)
+  }
+  assert.deepEqual(state.chatgpt, checked)
+  assert.equal(state.openaiResponse.windows[0].usedPercent, 13)
+  assert.equal(state.openaiResponse.windows[0].windowMinutes, 300)
+  const claude = join(root, "claude")
+  const claudeCalls = join(root, "claude-calls")
+  setEnv("OPENCODE_CLAUDE_PATH", claude)
+  await writeFile(claude, `#!/usr/bin/env node
+const fs = require("node:fs")
+const rl = require("node:readline").createInterface({ input: process.stdin })
+rl.on("line", line => {
+  const m = JSON.parse(line)
+  if (m.type !== "control_request" || m.request?.subtype !== "get_usage" || !m.request.skip_behaviors) process.exit(2)
+  fs.appendFileSync(${JSON.stringify(claudeCalls)}, "usage\\n")
+  setTimeout(() => console.log(JSON.stringify({ type:"control_response", response:{request_id:m.request_id, subtype:"success",
+    response:{rate_limits_available:true,rate_limits:{five_hour:{utilization:1,resets_at:"2027-01-01T00:00:00Z"},seven_day:{utilization:0}}}
+  } })), 200)
+})
+`, { mode: 0o700 })
+  await assert.rejects(readFile(claudeCalls), { code: "ENOENT" })
+  const both = { claude: true, codex: true }
+  assert.deepEqual(await Promise.all([a.rpc.lookupAll({}), b.rpc.lookupAll({})]), [both, both])
+  assert.equal(await readFile(claudeCalls, "utf8"), "usage\n")
+  assert.equal((await readFile(calls, "utf8")).split("account/rateLimits/read").length - 1, 2)
+  const afterBoth = await a.rpc.get({})
+  assert.equal(afterBoth.claude.source, "claude-account")
+  assert.deepEqual(afterBoth.claude.windows.map(w => w.usedPercent), [1, 0])
+  assert.equal(afterBoth.claude.windows[0].resetsAt, 1798761600)
+  await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { other: pool } }))
+  assert.deepEqual(await a.rpc.lookupAll({}), { claude: true, codex: false })
+  assert.deepEqual((await a.rpc.get({})).chatgpt, afterBoth.chatgpt)
+  await rm(claude)
+  const lastClaude = (await a.rpc.get({})).claude
+  await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { codex: pool } }))
+  assert.deepEqual(await a.rpc.lookupAll({}), { claude: false, codex: true })
+  assert.deepEqual((await a.rpc.get({})).claude, lastClaude)
+  const lastCodex = (await a.rpc.get({})).chatgpt
+  await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { other: pool } }))
+  assert.deepEqual(await a.rpc.lookup({}), { ok: false })
+  await rm(join(root, "codex"))
+  setEnv("PATH", root)
+  assert.deepEqual(await a.rpc.lookup({}), { ok: false })
+  assert.deepEqual((await a.rpc.get({})).chatgpt, lastCodex)
+})

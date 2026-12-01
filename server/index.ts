@@ -1,5 +1,5 @@
 // Usage (plan-usage): server half.
-// Records what is left of the Claude and ChatGPT plans from data OpenCode already receives.
+// Records what is left of the Claude and ChatGPT plans from local observations, with explicit manual account lookups.
 // It never reads a login token or credential file, never keeps raw payloads, and never
 // changes a request, response or frame.
 // - Claude: native.rateLimit that OpenCode attaches to session.step.ended (Claude Code's rate_limit_event).
@@ -7,6 +7,7 @@
 //   token_count events). Live x-codex-* rate-limit headers and codex.rate_limits WebSocket
 //   frames on OpenCode's own OpenAI responses are also read when present.
 // State is shared across plugin instances (one per location) through one JSON file under a lock.
+import { readClaudeLimits, readCodexLimits } from "./account-clis.ts"
 import { constants } from "node:fs"
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
@@ -36,8 +37,9 @@ const TAIL_MAX = 4 * 1024 * 1024
 
 type Win = { key: string; usedPercent: number; resetsAt?: number; windowMinutes?: number; observedAt: number }
 type Snap = { plan?: string; windows: Win[]; updatedAt: number; source: string }
-type State = { claude?: Snap; chatgpt?: Snap }
-type Provider = keyof State
+type Provider = "claude" | "chatgpt" | "codexLog"
+type Lookup = { id: string; startedAt: number; ok?: boolean }
+type State = Partial<Record<Provider, Snap>> & { codexAccount?: Snap; claudeAccount?: Snap; lookup?: Lookup; claudeLookup?: Lookup }
 // "replace": the report lists every window (missing = none). "merge": it may list only some.
 type Update = { provider: Provider; snap: Snap; mode: "replace" | "merge" }
 
@@ -46,6 +48,14 @@ const RPC = {
   methods: {
     get: {
       input: { type: "object", properties: { rescan: { type: "boolean" } } },
+      output: { type: "object" },
+    },
+    lookup: {
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: { type: "object" },
+    },
+    lookupAll: {
+      input: { type: "object", properties: {}, additionalProperties: false },
       output: { type: "object" },
     },
     // The desktop half reports its own Luau errors here so they can be read from a file.
@@ -112,7 +122,13 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
 
 async function readState(): Promise<State> {
   try {
-    return JSON.parse(await readFile(FILE, "utf8")) as State
+    const state = JSON.parse(await readFile(FILE, "utf8")) as State
+    // Earlier releases kept either the CLI log or OpenCode response under chatgpt.
+    if (state.chatgpt?.source === "codex-cli") {
+      state.codexLog = state.chatgpt
+      delete state.chatgpt
+    }
+    return state
   } catch (error: any) {
     if (error?.code === "ENOENT") return {}
     if (error instanceof SyntaxError) return {}
@@ -166,6 +182,22 @@ function parseClaude(rl: any): Snap | undefined {
   return { windows, updatedAt: now, source: "claude-code" }
 }
 
+// get_usage reports percentages (1 means 1%), unlike native.rateLimit's fractions.
+function claudeAccountSnapshot(result: any): Snap | undefined {
+  if (!result?.rate_limits_available || !result.rate_limits) return undefined
+  const now = Date.now()
+  const windows: Win[] = []
+  for (const key of ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps"]) {
+    const row = result.rate_limits[key]
+    const used = row?.utilization
+    if (typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100) continue
+    const reset = typeof row.resets_at === "string" ? Date.parse(row.resets_at) : NaN
+    windows.push({ key, usedPercent: used, resetsAt: Number.isFinite(reset) ? reset / 1000 : undefined, observedAt: now })
+  }
+  if (!windows.length) return undefined
+  return { windows, updatedAt: now, source: "claude-account" }
+}
+
 // ---- ChatGPT / Codex ------------------------------------------------------------------
 
 function codexWindow(key: string, w: any, nowMs: number): Win | undefined {
@@ -186,6 +218,58 @@ function parseCodexSnapshot(rl: any, source: string, observedAt: number): Snap |
   }
   if (windows.length === 0) return undefined
   return { plan: typeof rl.plan_type === "string" ? rl.plan_type : undefined, windows, updatedAt: observedAt, source }
+}
+
+function accountSnapshot(result: any): Snap | undefined {
+  const pool = result?.rateLimitsByLimitId != null ? result.rateLimitsByLimitId.codex : result?.rateLimits
+  if (!pool || (pool.limitId != null && pool.limitId !== "codex")) return undefined
+  const now = Date.now()
+  const windows: Win[] = []
+  for (const key of ["primary", "secondary"]) {
+    const w = pool[key]
+    if (!w || typeof w.usedPercent !== "number" || w.usedPercent < 0 || w.usedPercent > 100) continue
+    const win = codexWindow(key, { used_percent: w.usedPercent, window_minutes: w.windowDurationMins, resets_at: w.resetsAt }, now)
+    if (win) windows.push(win)
+  }
+  if (!windows.length) return undefined
+  return { source: "codex-account", plan: typeof pool.planType === "string" ? pool.planType : undefined, windows, updatedAt: now }
+}
+
+// Each account has its own reservation so old Codex-only clients can share a combined check.
+async function lookupAccount(provider: "claude" | "codex"): Promise<boolean> {
+  const marker = provider === "claude" ? "claudeLookup" : "lookup"
+  const account = provider === "claude" ? "claudeAccount" : "codexAccount"
+  const id = randomUUID()
+  const lookup = await withLock(async () => {
+    const state = await readState()
+    const previous = state[marker]
+    if (previous && previous.ok === undefined && Date.now() - previous.startedAt < 15_000) return previous
+    state[marker] = { id, startedAt: Date.now() }
+    await writeState(state)
+    return state[marker]
+  })
+  if (lookup.id !== id) {
+    while (Date.now() - lookup.startedAt < 15_000) {
+      const state = await readState()
+      const current = state[marker]
+      if (current?.id !== lookup.id) return (state[account]?.updatedAt ?? 0) >= lookup.startedAt
+      if (current.ok !== undefined) return current.ok
+      await sleep(150)
+    }
+    return false
+  }
+
+  const read = provider === "claude" ? readClaudeLimits().then(claudeAccountSnapshot) : readCodexLimits().then(accountSnapshot)
+  const snap = await read.catch(() => undefined)
+  return withLock(async () => {
+    const state = await readState()
+    const current = state[marker]
+    if (current?.id !== id) return false
+    if (snap) state[account] = snap
+    current.ok = !!snap
+    await writeState(state)
+    return !!snap
+  })
 }
 
 const HEADER_FIELDS = ["used-percent", "window-minutes", "reset-at", "reset-after-seconds"] as const
@@ -342,7 +426,7 @@ export default {
     const scanCodex = async () => {
       lastCodexScan = Date.now()
       const snap = await newestCodexSnapshot()
-      if (snap) enqueue({ provider: "chatgpt", snap, mode: "replace" })
+      if (snap) enqueue({ provider: "codexLog", snap, mode: "replace" })
     }
 
     registration = await ctx.rpc.register(RPC, {
@@ -352,7 +436,25 @@ export default {
           await worker
         }
         const state = await readState().catch(() => ({}) as State)
-        return { claude: state.claude ?? null, chatgpt: state.chatgpt ?? null, now: Date.now(), error: lastError ?? null }
+        const passive = (state.codexLog?.updatedAt ?? 0) > (state.chatgpt?.updatedAt ?? 0) ? state.codexLog : state.chatgpt
+        return {
+          claude: (state.claudeAccount?.updatedAt ?? 0) > (state.claude?.updatedAt ?? 0) ? state.claudeAccount : state.claude ?? null,
+          chatgpt: state.codexAccount ?? passive ?? null,
+          openaiResponse: state.codexAccount ? state.chatgpt ?? null : null,
+          canLookup: true, canLookupAll: true, now: Date.now(), error: lastError ?? null,
+        }
+      },
+      lookup: async () => {
+        const ok = await lookupAccount("codex")
+        if (ok) await registration.events.emit("updated", { provider: "chatgpt" })
+        return { ok }
+      },
+      lookupAll: async () => {
+        const [claude, codex] = await Promise.all([
+          lookupAccount("claude").catch(() => false), lookupAccount("codex").catch(() => false),
+        ])
+        if (claude || codex) await registration.events.emit("updated", { provider: "all" })
+        return { claude, codex }
       },
       report: async (input: any) => {
         const where = String(input?.where ?? "?").slice(0, 80)

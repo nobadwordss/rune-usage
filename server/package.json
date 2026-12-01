@@ -1,6 +1,6 @@
 {
   "name": "rune-usage-server",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "OpenCode server plugin: records what is left of your Claude and ChatGPT plans, without reading any login token. Pairs with the Usage plugin for OpenCode Rune.",
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,8 @@
     ".": "./index.ts"
   },
   "files": [
-    "index.ts"
+    "index.ts",
+    "account-clis.ts"
   ],
   "keywords": [
     "opencode",

@@ -20,9 +20,14 @@
   "updated": "Updated {{when}} · {{source}}",
   "source.claude-code": "Claude Code",
   "source.chatgpt-response": "OpenCode",
-  "source.codex-cli": "Codex CLI",
+  "source.codex-cli": "Codex log",
   "empty": "No usage received yet.",
   "error": "Refresh failed · last success {{when}}",
   "refresh": "Refresh",
-  "command.refresh": "Usage: Refresh plan usage"
+  "command.refresh": "Usage: Refresh plan usage",
+  "lookup.button": "Refresh all limits (Claude and ChatGPT)",
+  "lookup.failed": "Could not refresh limits for {{provider}}.",
+  "lookup.reset": "Reset time passed · check account again",
+  "source.codex-account": "Codex account lookup",
+  "source.claude-account": "Claude account lookup"
 }

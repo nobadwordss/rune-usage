@@ -17,9 +17,14 @@
   "updated": "最終更新 {{when}} · {{source}}",
   "source.claude-code": "Claude Code",
   "source.chatgpt-response": "OpenCode",
-  "source.codex-cli": "Codex CLI",
+  "source.codex-cli": "Codex ログ",
   "empty": "まだ使用量を受け取っていません。",
   "error": "更新に失敗 · 最終成功 {{when}}",
   "refresh": "更新",
-  "command.refresh": "Usage: プランの残量を更新"
+  "command.refresh": "Usage: プランの残量を更新",
+  "lookup.button": "すべての残量を更新（Claude・ChatGPT）",
+  "lookup.failed": "{{provider}} の残量を取得できませんでした。",
+  "lookup.reset": "リセット時刻を経過 · 再度確認してください",
+  "source.codex-account": "Codex アカウント照会",
+  "source.claude-account": "Claude アカウント照会"
 }
