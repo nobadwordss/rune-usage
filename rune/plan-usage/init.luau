@@ -112,6 +112,9 @@ return plugin.defineWindow(function(ctx)
     local againRescan = false
     local failed = false
     local lastOkMs = 0
+    -- Right after the server starts it loads plugins lazily, so the first read can fail: retry soon.
+    local RETRY_DELAYS = { 3, 10, 30 }
+    local retries = 0
 
     local function nowSeconds(): number
         return System:Now() / 1000
@@ -153,8 +156,16 @@ return plugin.defineWindow(function(ctx)
                 state.chatgpt = parseSnap(out.chatgpt)
                 failed = false
                 lastOkMs = System:Now()
+                retries = 0
             else
                 failed = true
+                retries += 1
+                local delay = RETRY_DELAYS[retries]
+                if delay then
+                    task.delay(delay, function()
+                        refresh(false)
+                    end)
+                end
             end
             changed:Fire()
             if again then
