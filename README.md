@@ -34,8 +34,10 @@ The plugin has two parts.
 ### 1. Server part (OpenCode server)
 
 ```sh
-opencode plugin add 'github:nobadwordss/rune-usage::path:server'
+opencode plugin add 'github:nobadwordss/rune-usage#main::path:server'
 ```
+
+Following `#main`, OpenCode checks for updates at startup and every 24 hours and installs new versions itself.
 
 Or copy the `server/` folder to `~/.config/opencode/plugins/plan-usage/`.
 
