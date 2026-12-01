@@ -6,7 +6,13 @@ See what is **left** of your Claude and ChatGPT subscription limits at a glance,
 ✳ 5h 12% · W 41%    ◎ W 23%
 ```
 
+<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 3% · W 40%, ChatGPT W 23%" width="320">
+
 Hover or click the line for details: each window's remaining share, when it resets, and where the figure came from.
+
+<img src="docs/details.png" alt="Details card with remaining share, reset times and sources" width="300">
+
+Figures turn yellow at 25% left and red at 10% left. Dates follow the app's language.
 
 > Unofficial. Not affiliated with or endorsed by Anthropic, OpenAI or the OpenCode team.
 
