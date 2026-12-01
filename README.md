@@ -6,7 +6,7 @@ See what is **left** of your Claude and ChatGPT subscription limits at a glance,
 ✳ 5h 12% · 7d 41%    ◎ 7d 23%
 ```
 
-<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 3% · 7d 40%, ChatGPT 7d 23%" width="320">
+<img src="docs/sidebar.png" alt="Sidebar line: Claude 5h 99% · 7d 40%, ChatGPT 7d 23%" width="320">
 
 Hover or click the line for details: each window's remaining share, when it resets, and where the figure came from.
 
