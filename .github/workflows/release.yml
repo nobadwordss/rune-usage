@@ -4,18 +4,28 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -28,11 +38,12 @@ jobs:
 
       - name: Package the Rune desktop plugin
         run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${TAG#v}"
           test "$version" = "$(sed -n 's/^version = "\(.*\)"/\1/p' rune/plan-usage/plugin.toml)"
           test "$version" = "$(node -p 'require("./server/package.json").version')"
           archive="$RUNNER_TEMP/rune-usage-desktop-$version.zip"
-          git archive --format=zip --output="$archive" HEAD:rune plan-usage
+          git archive --format=zip --output="$archive" "$TAG:rune" plan-usage
           unzip -tq "$archive"
 
       - name: Publish the release
