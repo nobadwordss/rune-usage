@@ -10,6 +10,8 @@ Click **Left** in the bar to switch to **Used** (for example, 39% left becomes 6
 
 By default, each number is the lowest remaining share among the provider’s unexpired, general 5-hour and weekly windows. A dash means there is no current general reading; it is never treated as 0%. The **Compact** view shows the matching window and reset countdown. Click a row to expand that provider’s windows and sources, or choose **Details** to see all providers at once. The view choice is remembered. Antigravity is marked **Not reported** and is never queried.
 
+Expanded rows and **Details** show extra usage credits separately from the included limits. Claude shows the prepaid balance with its currency if Claude Code reports it; Codex shows the balance in credits. These figures come from the same signed-in CLI account checks. An unreported balance is never shown as zero.
+
 <img src="docs/details.png" alt="Compact bottom-bar popover with sample Claude and Codex limits, reset countdowns, and unreported Antigravity usage" width="351">
 
 To keep the original sidebar badges and hover preview, turn off **Settings → Plugins → Usage → Show usage in the bottom bar**.
@@ -76,7 +78,7 @@ Restart Rune and choose **Enable** when it asks *Enable plugin "Usage"?*. Rune a
 
 In its data folder (`$XDG_DATA_HOME/opencode-plan-usage` on Linux, `~/Library/Application Support/opencode-plan-usage` on macOS, `%LOCALAPPDATA%\opencode-plan-usage` on Windows):
 
-- `state.json` — the latest figures (percentages, reset times, plan type, source and observation time) and a shared lookup marker to deduplicate concurrent checks. No tokens, no conversation content.
+- `state.json` — the latest figures (percentages, reset times, plan type, credit balances or status, sources and observation times) and a shared lookup marker to deduplicate concurrent checks. No tokens, no conversation content.
 - `ui-errors.log` — the desktop part's own Luau errors, if any (capped at 64 KB).
 
 ## Languages

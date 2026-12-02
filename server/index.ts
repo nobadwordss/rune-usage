@@ -38,9 +38,21 @@ const TAIL_MAX = 4 * 1024 * 1024
 
 type Win = { key: string; usedPercent: number; resetsAt?: number; windowMinutes?: number; observedAt: number }
 type Snap = { plan?: string; windows: Win[]; updatedAt: number; source: string }
+type Credits =
+  | { kind: "balance"; amount: string; currency?: string }
+  | { kind: "disabled" | "none" | "unlimited" }
+type CreditReading = Credits & { observedAt: number }
+type AccountReading = { snapshot?: Snap; credits?: Credits }
 type Provider = "claude" | "chatgpt" | "codexLog"
 type Lookup = { id: string; startedAt: number; ok?: boolean }
-type State = Partial<Record<Provider, Snap>> & { codexAccount?: Snap; claudeAccount?: Snap; lookup?: Lookup; claudeLookup?: Lookup }
+type State = Partial<Record<Provider, Snap>> & {
+  codexAccount?: Snap
+  claudeAccount?: Snap
+  codexCredits?: CreditReading
+  claudeCredits?: CreditReading
+  lookup?: Lookup
+  claudeLookup?: Lookup
+}
 // "replace": the report lists every window (missing = none). "merge": it may list only some.
 type Update = { provider: Provider; snap: Snap; mode: "replace" | "merge" }
 
@@ -183,20 +195,37 @@ function parseClaude(rl: any): Snap | undefined {
   return { windows, updatedAt: now, source: "claude-code" }
 }
 
+function claudeCredits(limits: any): Credits | undefined {
+  // The spending cap and amount used are separate from the prepaid balance.
+  const balance = limits?.spend?.balance
+  const minor = balance?.amount_minor
+  const exponent = balance?.exponent
+  const currency = balance?.currency
+  if (Number.isSafeInteger(minor) && Number.isInteger(exponent) && exponent >= 0 && exponent <= 6
+      && typeof currency === "string" && /^[a-z]{3}$/i.test(currency)) {
+    const digits = String(Math.abs(minor)).padStart(exponent + 1, "0")
+    const amount = exponent > 0 ? `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}` : digits
+    return { kind: "balance", amount: minor < 0 ? `-${amount}` : amount, currency: currency.toUpperCase() }
+  }
+  if ((limits?.spend?.enabled ?? limits?.extra_usage?.is_enabled) === false) return { kind: "disabled" }
+}
+
 // get_usage reports percentages (1 means 1%), unlike native.rateLimit's fractions.
-function claudeAccountSnapshot(result: any): Snap | undefined {
-  if (!result?.rate_limits_available || !result.rate_limits) return undefined
+function claudeAccountReading(result: any): AccountReading {
+  const limits = result?.rate_limits
+  const credits = claudeCredits(limits)
+  if (!result?.rate_limits_available || !limits) return { credits }
   const now = Date.now()
   const windows: Win[] = []
   for (const key of ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_oauth_apps"]) {
-    const row = result.rate_limits[key]
+    const row = limits[key]
     const used = row?.utilization
     if (typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100) continue
     const reset = typeof row.resets_at === "string" ? Date.parse(row.resets_at) : NaN
     windows.push({ key, usedPercent: used, resetsAt: Number.isFinite(reset) ? reset / 1000 : undefined, observedAt: now })
   }
-  if (!windows.length) return undefined
-  return { windows, updatedAt: now, source: "claude-account" }
+  const snapshot = windows.length ? { windows, updatedAt: now, source: "claude-account" } : undefined
+  return { snapshot, credits }
 }
 
 // ---- ChatGPT / Codex ------------------------------------------------------------------
@@ -221,9 +250,16 @@ function parseCodexSnapshot(rl: any, source: string, observedAt: number): Snap |
   return { plan: typeof rl.plan_type === "string" ? rl.plan_type : undefined, windows, updatedAt: observedAt, source }
 }
 
-function accountSnapshot(result: any): Snap | undefined {
+function codexCredits(credits: any): Credits | undefined {
+  if (credits?.unlimited === true) return { kind: "unlimited" }
+  const amount = credits?.balance
+  if (typeof amount === "string" && /^-?\d+(?:\.\d+)?$/.test(amount)) return { kind: "balance", amount }
+  if (credits?.hasCredits === false) return { kind: "none" }
+}
+
+function codexAccountReading(result: any): AccountReading {
   const pool = result?.rateLimitsByLimitId != null ? result.rateLimitsByLimitId.codex : result?.rateLimits
-  if (!pool || (pool.limitId != null && pool.limitId !== "codex")) return undefined
+  if (!pool || (pool.limitId != null && pool.limitId !== "codex")) return {}
   const now = Date.now()
   const windows: Win[] = []
   for (const key of ["primary", "secondary"]) {
@@ -232,14 +268,16 @@ function accountSnapshot(result: any): Snap | undefined {
     const win = codexWindow(key, { used_percent: w.usedPercent, window_minutes: w.windowDurationMins, resets_at: w.resetsAt }, now)
     if (win) windows.push(win)
   }
-  if (!windows.length) return undefined
-  return { source: "codex-account", plan: typeof pool.planType === "string" ? pool.planType : undefined, windows, updatedAt: now }
+  const plan = typeof pool.planType === "string" ? pool.planType : undefined
+  const snapshot = windows.length ? { source: "codex-account", plan, windows, updatedAt: now } : undefined
+  return { snapshot, credits: codexCredits(pool.credits) }
 }
 
 // Each account has its own reservation so old Codex-only clients can share a combined check.
 async function lookupAccount(provider: "claude" | "codex", automatic = false): Promise<boolean> {
   const marker = provider === "claude" ? "claudeLookup" : "lookup"
   const account = provider === "claude" ? "claudeAccount" : "codexAccount"
+  const creditKey = provider === "claude" ? "claudeCredits" : "codexCredits"
   const id = randomUUID()
   const lookup = await withLock(async () => {
     const state = await readState()
@@ -258,23 +296,28 @@ async function lookupAccount(provider: "claude" | "codex", automatic = false): P
     while (Date.now() - lookup.startedAt < 15_000) {
       const state = await readState()
       const current = state[marker]
-      if (current?.id !== lookup.id) return (state[account]?.updatedAt ?? 0) >= lookup.startedAt
+      if (current?.id !== lookup.id) {
+        return Math.max(state[account]?.updatedAt ?? 0, state[creditKey]?.observedAt ?? 0) >= lookup.startedAt
+      }
       if (current.ok !== undefined) return current.ok
       await sleep(150)
     }
     return false
   }
 
-  const read = provider === "claude" ? readClaudeLimits().then(claudeAccountSnapshot) : readCodexLimits().then(accountSnapshot)
-  const snap = await read.catch(() => undefined)
+  const read = provider === "claude" ? readClaudeLimits().then(claudeAccountReading) : readCodexLimits().then(codexAccountReading)
+  const { snapshot, credits } = await read.catch((): AccountReading => ({}))
+  const ok = !!(snapshot || credits)
+  const observedAt = Date.now()
   return withLock(async () => {
     const state = await readState()
     const current = state[marker]
     if (current?.id !== id) return false
-    if (snap) state[account] = snap
-    current.ok = !!snap
+    if (snapshot) state[account] = snapshot
+    if (ok) state[creditKey] = credits ? { ...credits, observedAt } : undefined
+    current.ok = ok
     await writeState(state)
-    return !!snap
+    return ok
   })
 }
 
@@ -447,6 +490,7 @@ export default {
           claude: (state.claudeAccount?.updatedAt ?? 0) > (state.claude?.updatedAt ?? 0) ? state.claudeAccount : state.claude ?? null,
           chatgpt: state.codexAccount ?? passive ?? null,
           openaiResponse: state.codexAccount ? state.chatgpt ?? null : null,
+          credits: { claude: state.claudeCredits ?? null, chatgpt: state.codexCredits ?? null },
           canLookup: true, canLookupAll: true, autoRefreshIntervalMs: AUTO_REFRESH_MS, now: Date.now(), error: lastError ?? null,
         }
       },

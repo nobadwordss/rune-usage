@@ -26,7 +26,10 @@ test("explicit lookup is coalesced; failures, absent windows and distinct logins
   await writeFile(join(data, "state.json"), JSON.stringify({ chatgpt: log }))
   const fixture = join(root, "reply")
   const calls = join(root, "calls")
-  const pool = { limitId: "codex", planType: "pro", primary: { usedPercent: 78, windowDurationMins: 10080, resetsAt: 1800000000 } }
+  const pool = {
+    limitId: "codex", planType: "pro", primary: { usedPercent: 78, windowDurationMins: 10080, resetsAt: 1800000000 },
+    credits: { balance: "0.00", hasCredits: false, unlimited: false },
+  }
   await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { codex: pool } }))
   await writeFile(join(root, "codex"), `#!/usr/bin/env node
 const fs = require("node:fs")
@@ -50,11 +53,16 @@ rl.on("line", line => {
     return { rpc, headers }
   }
   const a = await location(), b = await location()
-  assert.deepEqual((await a.rpc.get({ rescan: true })).chatgpt, log)
+  const legacy = await a.rpc.get({ rescan: true })
+  assert.deepEqual(legacy.chatgpt, log)
+  assert.deepEqual(legacy.credits, { claude: null, chatgpt: null })
   await assert.rejects(readFile(calls), { code: "ENOENT" })
   assert.deepEqual(await Promise.all([a.rpc.lookup({}), b.rpc.lookup({})]), [{ ok: true }, { ok: true }])
   assert.equal(await readFile(calls, "utf8"), "initialize\ninitialized\naccount/rateLimits/read\n")
-  const checked = (await a.rpc.get({})).chatgpt
+  const firstCheck = await a.rpc.get({})
+  const checked = firstCheck.chatgpt
+  assert.equal(firstCheck.credits.chatgpt.kind, "balance")
+  assert.equal(firstCheck.credits.chatgpt.amount, "0.00")
   assert.equal(checked.source, "codex-account")
   assert.equal(checked.windows.length, 1)
   assert.equal(checked.windows[0].usedPercent, 78)
@@ -67,10 +75,24 @@ rl.on("line", line => {
     await delay(10)
   }
   assert.deepEqual(state.chatgpt, checked)
+  assert.deepEqual(state.credits.chatgpt, firstCheck.credits.chatgpt)
   assert.equal(state.openaiResponse.windows[0].usedPercent, 13)
   assert.equal(state.openaiResponse.windows[0].windowMinutes, 300)
   const claude = join(root, "claude")
   const claudeCalls = join(root, "claude-calls")
+  const claudeFixture = join(root, "claude-reply")
+  const claudeLimits = { five_hour: { utilization: 1, resets_at: "2027-01-01T00:00:00Z" }, seven_day: { utilization: 0 } }
+  await writeFile(claudeFixture, JSON.stringify({
+    rate_limits_available: true,
+    rate_limits: {
+      ...claudeLimits,
+      spend: {
+        enabled: true,
+        balance: { amount_minor: 405, exponent: 2, currency: "usd" },
+        limit: { amount_minor: 2000, exponent: 2, currency: "USD" },
+      },
+    },
+  }))
   setEnv("OPENCODE_CLAUDE_PATH", claude)
   await writeFile(claude, `#!/usr/bin/env node
 const fs = require("node:fs")
@@ -80,7 +102,7 @@ rl.on("line", line => {
   if (m.type !== "control_request" || m.request?.subtype !== "get_usage" || !m.request.skip_behaviors) process.exit(2)
   fs.appendFileSync(${JSON.stringify(claudeCalls)}, "usage\\n")
   setTimeout(() => console.log(JSON.stringify({ type:"control_response", response:{request_id:m.request_id, subtype:"success",
-    response:{rate_limits_available:true,rate_limits:{five_hour:{utilization:1,resets_at:"2027-01-01T00:00:00Z"},seven_day:{utilization:0}}}
+    response:JSON.parse(fs.readFileSync(${JSON.stringify(claudeFixture)}))
   } })), 200)
 })
 `, { mode: 0o700 })
@@ -93,6 +115,10 @@ rl.on("line", line => {
   assert.equal(afterBoth.claude.source, "claude-account")
   assert.deepEqual(afterBoth.claude.windows.map(w => w.usedPercent), [1, 0])
   assert.equal(afterBoth.claude.windows[0].resetsAt, 1798761600)
+  assert.deepEqual(afterBoth.credits.claude, {
+    kind: "balance", amount: "4.05", currency: "USD", observedAt: afterBoth.credits.claude.observedAt,
+  })
+  assert.ok(afterBoth.credits.claude.observedAt > 0)
   const automatic = { automatic: true }
   const counts = async () => [await readFile(claudeCalls, "utf8"), await readFile(calls, "utf8")]
   const beforeAuto = await counts()
@@ -111,12 +137,29 @@ rl.on("line", line => {
   const afterFailure = await counts()
   assert.deepEqual(await b.rpc.lookupAll(automatic), { claude: true, codex: false })
   assert.deepEqual(await counts(), afterFailure)
-  assert.deepEqual((await a.rpc.get({})).chatgpt, afterBoth.chatgpt)
+  const failedCodex = await a.rpc.get({})
+  assert.deepEqual(failedCodex.chatgpt, afterBoth.chatgpt)
+  assert.deepEqual(failedCodex.credits.chatgpt, afterBoth.credits.chatgpt)
+  await writeFile(claudeFixture, JSON.stringify({
+    rate_limits_available: true,
+    rate_limits: { ...claudeLimits, extra_usage: { is_enabled: true, monthly_limit: 2000, used_credits: 405 } },
+  }))
+  await writeFile(fixture, JSON.stringify({ rateLimits: { limitId: "codex", credits: { unlimited: true } } }))
+  assert.deepEqual(await a.rpc.lookupAll({}), both)
+  const creditOnlyCodex = await a.rpc.get({})
+  assert.equal(creditOnlyCodex.credits.claude, null)
+  assert.equal(creditOnlyCodex.credits.chatgpt.kind, "unlimited")
+  assert.deepEqual(creditOnlyCodex.chatgpt, afterBoth.chatgpt)
+  await writeFile(claudeFixture, JSON.stringify({ rate_limits: { spend: { enabled: false, balance: null } } }))
+  assert.deepEqual(await a.rpc.lookupAll({}), both)
+  assert.equal((await a.rpc.get({})).credits.claude.kind, "disabled")
   await rm(claude)
-  const lastClaude = (await a.rpc.get({})).claude
+  const lastClaude = await a.rpc.get({})
   await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { codex: pool } }))
   assert.deepEqual(await a.rpc.lookupAll({}), { claude: false, codex: true })
-  assert.deepEqual((await a.rpc.get({})).claude, lastClaude)
+  const failedClaude = await a.rpc.get({})
+  assert.deepEqual(failedClaude.claude, lastClaude.claude)
+  assert.deepEqual(failedClaude.credits.claude, lastClaude.credits.claude)
   const lastCodex = (await a.rpc.get({})).chatgpt
   await writeFile(fixture, JSON.stringify({ rateLimitsByLimitId: { other: pool } }))
   assert.deepEqual(await a.rpc.lookup({}), { ok: false })

@@ -9,6 +9,12 @@ local ui = require("@opencode/ui")
 type Win = { key: string, usedPercent: number, resetsAt: number?, windowMinutes: number?, observedAt: number? }
 type Snap = { windows: { Win }, source: string, plan: string? }
 type Provider = "claude" | "chatgpt"
+type Credit = {
+    kind: "balance" | "disabled" | "none" | "unlimited",
+    amount: string?,
+    currency: string?,
+    observedAt: number?,
+}
 
 local BAR_WIDTH = 240
 local BADGE_GAP = 4
@@ -40,6 +46,22 @@ local function parseSnap(v: any): Snap?
         windows = wins,
         source = if type(v.source) == "string" then v.source else "",
         plan = if type(v.plan) == "string" then v.plan else nil,
+    }
+end
+
+local function parseCredit(v: any): Credit?
+    if type(v) ~= "table" then return nil end
+    local kind = v.kind
+    if kind == "balance" then
+        if type(v.amount) ~= "string" then return nil end
+    elseif kind ~= "disabled" and kind ~= "none" and kind ~= "unlimited" then
+        return nil
+    end
+    return {
+        kind = kind,
+        amount = if type(v.amount) == "string" then v.amount else nil,
+        currency = if type(v.currency) == "string" then v.currency else nil,
+        observedAt = if type(v.observedAt) == "number" and v.observedAt > 0 then v.observedAt else nil,
     }
 end
 
@@ -136,6 +158,7 @@ return plugin.defineWindow(function(ctx)
     end
 
     local state: { claude: Snap?, chatgpt: Snap?, openaiResponse: Snap? } = {}
+    local credits: { [Provider]: Credit? } = {}
     local canLookupAll = false
     local autoRefreshIntervalMs = 0
     local nextAutoRefreshMs = 0
@@ -187,6 +210,10 @@ return plugin.defineWindow(function(ctx)
                 state.claude = parseSnap(out.claude)
                 state.chatgpt = parseSnap(out.chatgpt)
                 state.openaiResponse = parseSnap(out.openaiResponse)
+                local reportedCredits = if type(out.credits) == "table" then out.credits else {}
+                for _, provider in PROVIDERS do
+                    credits[provider] = parseCredit(reportedCredits[provider])
+                end
                 canLookupAll = out.canLookupAll == true
                 autoRefreshIntervalMs = if type(out.autoRefreshIntervalMs) == "number" then out.autoRefreshIntervalMs else 0
                 failed = false
@@ -279,6 +306,33 @@ return plugin.defineWindow(function(ctx)
         local recent = System:Now() - observedAt < 20 * 3600 * 1000
         local updated = I18n:Date(observedAt, if recent then "time" else "monthDayTime")
         return I18n:T("updated", { when = updated, source = label })
+    end
+
+    local function creditBlock(provider: Provider): UiNode
+        local credit = credits[provider]
+        local value = I18n:T("notReported")
+        if credit then
+            local amount = credit.amount
+            if credit.kind == "balance" and amount then
+                local whole = string.match(amount, "^[^.]+") or amount
+                if whole == "-0" then whole = "0" end
+                value = if credit.currency then `{whole} {credit.currency}` else I18n:T("credits.amount", { amount = whole })
+            else
+                value = I18n:T(`credits.{credit.kind}`)
+            end
+        end
+        local children: { UiNode } = {
+            ui.row({ key = "balance", w = "full", align = "center", gap = 8 }, {
+                ui.text(I18n:T("credits.title"), { size = 12, color = "text-base" }),
+                ui.spacer(),
+                ui.text(value, { size = 12, color = if credit then "text-base" else "text-weaker" }),
+            }),
+        }
+        if credit and credit.observedAt then
+            local source = if provider == "claude" then "claude-account" else "codex-account"
+            table.insert(children, ui.text(sourceText(source, credit.observedAt), { key = "source", size = 10, color = "text-weaker" }))
+        end
+        return ui.col({ key = provider .. "-credits", w = "full", gap = 3 }, children)
     end
 
     local function providerTitle(provider: Provider, snap: Snap?): string
@@ -507,7 +561,7 @@ return plugin.defineWindow(function(ctx)
         end
         local valueColor: Color = if w and leftExact(w) <= 25 then colorFor(leftExact(w)) else "text-base"
         table.insert(parts, ui.text(value, { key = "value", size = 12, weight = "medium", color = valueColor }))
-        if not view or not snap then
+        if not view or (not snap and not credits[provider]) then
             return ui.row({ key = provider, w = if view then "full" else nil, align = "center", gap = BADGE_GAP }, parts)
         end
         table.insert(parts, ui.icon(if expanded == provider then "chevron-down" else "chevron-right", { size = 12 }))
@@ -564,6 +618,7 @@ return plugin.defineWindow(function(ctx)
             if showAll or expanded == provider then
                 local block = section(provider, snap, provider .. "-windows", not showAll)
                 if block then table.insert(children, block) end
+                table.insert(children, creditBlock(provider))
                 if provider == "chatgpt" then
                     local response = section(provider, state.openaiResponse, "openai-response")
                     if response then table.insert(children, response) end
