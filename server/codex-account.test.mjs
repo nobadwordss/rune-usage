@@ -122,7 +122,7 @@ rl.on("line", line => {
   const automatic = { automatic: true }
   const counts = async () => [await readFile(claudeCalls, "utf8"), await readFile(calls, "utf8")]
   const beforeAuto = await counts()
-  assert.equal(afterBoth.autoRefreshIntervalMs, 5 * 60_000)
+  assert.equal(afterBoth.autoRefreshIntervalMs, 3 * 60_000)
   assert.deepEqual(await b.rpc.lookupAll(automatic), both)
   assert.deepEqual(await counts(), beforeAuto)
   // Only Claude is due. Two different workspaces hitting the timer still run it once.

@@ -31,7 +31,7 @@ const UI_LOG_MAX = 64 * 1024
 // The Codex CLI keeps its files in CODEX_HOME, ~/.codex by default.
 const CODEX_ROOT = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions")
 const CODEX_RESCAN_MS = 60_000
-const AUTO_REFRESH_MS = 5 * 60_000
+const AUTO_REFRESH_MS = 3 * 60_000
 const CODEX_FILES = 6
 const TAIL_BLOCK = 256 * 1024
 const TAIL_MAX = 4 * 1024 * 1024

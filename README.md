@@ -39,9 +39,19 @@ To install from source, use the [`server/`](server/) and [`rune/plan-usage/`](ru
 
 Only reported limit windows are shown. Percentages just above 0% or just below 100% are displayed as `<1%` or `>99%`. Antigravity is shown as **Not reported** and is never queried.
 
+### Resources on Linux
+
+Click the memory-stick icon on the right of the bottom bar to see this PC's CPU and RAM use. The RAM bar shows system memory in use. Below it, the table shows CPU and memory (RSS) for Rune, the local OpenCode server, browsers, and terminals. CPU percentages use the whole machine's capacity, and RSS can count shared pages in more than one process.
+
+The panel reads local counters when opened and about every two seconds while visible. It stops sampling when closed or when Rune is hidden. This view uses the standard Linux `ps` and `awk` tools and does not require the Usage server plugin.
+
+Click the plug icon next to it to list local TCP listening ports and their process names and PIDs when available. Use the arrows to see more ports, or hover over a shortened address to see the full text. The list refreshes when opened or when you click **Refresh**. Use the copy button to copy an address; wildcard listeners copy a loopback address for local connections. This view uses Linux's `ss` tool.
+
+Click the coffee icon to keep this PC awake **Always** while Rune is running or **While agents work**. **Off** is the default. Rune releases its lock when the active work ends in agent mode or when Rune quits. This feature requires Linux's `systemd-inhibit` and permission to hold a sleep lock.
+
 ### Refreshing readings
 
-Cached readings appear immediately. Usage checks both accounts about every five minutes while a local Rune window is open. Open the popover and click **Refresh** to check both accounts immediately, or turn off **Settings → Plugins → Usage → Automatically refresh usage** to use manual checks and passive readings only.
+Cached readings appear immediately. Usage checks both accounts about every three minutes while a local Rune window is open. Open the popover and click **Refresh** to check both accounts immediately, or turn off **Settings → Plugins → Usage → Automatically refresh usage** to use manual checks and passive readings only.
 
 Windows and workspaces share the same automatic check interval for each account. If a check fails, that provider keeps its last reading and original timestamp. Opening the popover or switching views only reads cached data.
 

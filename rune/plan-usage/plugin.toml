@@ -2,4 +2,8 @@ id = "plan-usage"
 name = "Usage"
 version = "1.5.0"
 contract = "1.15"
+app = "app.luau"
 description = "Claude and Codex plan limits, shown as remaining or used in the bottom bar or sidebar"
+
+[[stores]]
+name = "keepAwakeMode"

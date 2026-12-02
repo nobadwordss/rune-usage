@@ -5,6 +5,9 @@
 
 local plugin = require("@opencode/plugin")
 local ui = require("@opencode/ui")
+local mountResources = require("@self/resources")
+local mountPorts = require("@self/ports")
+local mountKeepAwake = require("@self/keep-awake")
 
 type Win = { key: string, usedPercent: number, resetsAt: number?, windowMinutes: number?, observedAt: number? }
 type Snap = { windows: { Win }, source: string, plan: string? }
@@ -109,6 +112,9 @@ return plugin.defineWindow(function(ctx)
     local I18n = ctx:GetService("I18n")
     local System = ctx:GetService("System")
     local Store = ctx:GetService("Store")
+    local renderResources = mountResources(ctx)
+    local renderPorts = mountPorts(ctx)
+    local renderKeepAwake = mountKeepAwake(ctx)
     local inFooter = Store:Value("showInFooter", true)
     local autoRefresh = Store:Value("autoRefresh", true)
     local detailed = Store:Value("showAllDetails", false)
@@ -696,27 +702,40 @@ return plugin.defineWindow(function(ctx)
     ctx:AddSlot({
         id = "footer", at = "window.bottom",
         render = function(view)
-            if not inFooter:Get() or not isThisMachine(Servers:Current()) then return nil end
+            local showUsage = inFooter:Get() and isThisMachine(Servers:Current())
+            if not showUsage and not renderResources and not renderPorts and not renderKeepAwake then return nil end
             local infoOpen = Popover:IsOpen("details")
-            return view:Memo("usage-footer", `{changed:Version()}:{I18n:Locale().id}:{infoOpen}`, function()
-                local groups: { UiNode } = {}
-                for _, provider in PROVIDERS do
-                    table.insert(groups, summary(provider, state[provider], nil))
-                end
-                return ui.row({ key = "usage-footer-strip", w = "full", align = "center" }, {
-                    ui.row({
+            local keepAwakeButton = if renderKeepAwake then renderKeepAwake(view) else nil
+            local children = view:Memo("usage-footer", `{changed:Version()}:{I18n:Locale().id}:{infoOpen}:{showUsage}`, function()
+                local children: { UiNode } = {}
+                if showUsage then
+                    local groups: { UiNode } = {}
+                    for _, provider in PROVIDERS do
+                        table.insert(groups, summary(provider, state[provider], nil))
+                    end
+                    table.insert(children, ui.row({
                         key = "usage-mode", align = "center", px = 8, py = 2,
                         hover = "surface-hover", role = "button", cursor = "pointer",
                         label = I18n:T("mode.toggle") .. " · " .. modeLabel(),
                         onPress = view:Handler(function() showUsed:Set(not showUsed:Get()) end),
-                    }, { ui.text(modeLabel(), { size = 11, color = "text-weak" }) }),
-                    ui.row({
+                    }, { ui.text(modeLabel(), { size = 11, color = "text-weak" }) }))
+                    table.insert(children, ui.row({
                         key = "usage-footer", align = "center", gap = 10, px = 8, py = 2,
                         hover = "surface-hover", selected = infoOpen, role = "button", cursor = "pointer",
                         label = I18n:T("title"), onPress = view:Handler(function() toggleDetails("usage-footer", "top") end),
-                    }, groups),
-                })
+                    }, groups))
+                end
+                return ui.row({ key = "usage-footer-left", align = "center" }, children)
             end)
+            local strip: { UiNode } = {}
+            if children then table.insert(strip, children) end
+            if keepAwakeButton or renderResources or renderPorts then
+                table.insert(strip, ui.spacer())
+                if keepAwakeButton then table.insert(strip, keepAwakeButton) end
+                if renderResources then table.insert(strip, renderResources(view)) end
+                if renderPorts then table.insert(strip, renderPorts(view)) end
+            end
+            return ui.row({ key = "usage-footer-strip", w = "full", align = "center" }, strip)
         end,
     })
 
