@@ -64,7 +64,7 @@ jobs:
           )
           if [[ "$(git cat-file -t "$TAG")" == tag ]]; then
             changes=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG")
-            notes="$notes"$'\n\n'"$changes"
+            notes="$notes"$'\n\n## Changes\n\n'"$changes"
           fi
 
           case "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)" in
