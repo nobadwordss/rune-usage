@@ -6,21 +6,17 @@ See Claude and Codex (ChatGPT) subscription limits side by side in the [OpenCode
 
 ## Install
 
-Install both parts: one runs on the **OpenCode server**, and one draws the UI in **Rune**. Use `main` for the features below. The [v1.3.0 desktop ZIP](https://github.com/nobadwordss/rune-usage/releases/tag/v1.3.0) predates automatic refresh and credit display.
+Open the [latest release](https://github.com/nobadwordss/rune-usage/releases/latest). Its server install command and desktop ZIP use the same release tag. Install both parts.
 
 ### 1. OpenCode server
 
-```sh
-opencode plugin add 'github:nobadwordss/rune-usage#main::path:server'
-```
-
-OpenCode checks for updates at startup and every 24 hours. For a local install instead, copy the repository's [`server/`](server/) folder to `~/.config/opencode/plugins/plan-usage/`.
+Run the `opencode plugin add` command in the release notes. The tag pins the server plugin to that release. When updating, remove the previous Usage package first with `opencode plugin remove` and its exact package specifier (including the tag or branch), then run the new install command.
 
 For account checks, sign in to Claude Code and Codex CLI on the machine running the OpenCode server and make sure their commands are on its `PATH`. Claude Code must support the structured `get_usage` request. Passive readings can still appear without an account check.
 
 ### 2. Rune desktop
 
-Copy the [`rune/plan-usage/`](rune/plan-usage/) folder from `main` to:
+Download the `rune-usage-desktop-*.zip` asset and extract its `plan-usage/` folder to:
 
 | OS | Destination |
 | --- | --- |
@@ -28,7 +24,9 @@ Copy the [`rune/plan-usage/`](rune/plan-usage/) folder from `main` to:
 | macOS | `~/Library/Application Support/rune-opencode/plugins/plan-usage/` |
 | Windows | `%APPDATA%\rune-opencode\plugins\plan-usage\` |
 
-Reopen Rune and choose **Enable** when asked to enable **Usage**. Rune asks again when the desktop plugin files change.
+When updating, replace the existing `plan-usage/` folder. Reopen Rune and choose **Enable** when asked to enable **Usage**. Rune asks again when the desktop plugin files change.
+
+To install from source, use the [`server/`](server/) and [`rune/plan-usage/`](rune/plan-usage/) folders from the same checkout. Copy the server folder to `~/.config/opencode/plugins/plan-usage/` and the desktop folder to the destination above.
 
 ## Use the plugin
 

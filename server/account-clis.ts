@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { homedir } from "node:os"
+import manifest from "./package.json" with { type: "json" }
 
 function readReply(
   command: string,
@@ -56,7 +57,7 @@ function readReply(
 
 export function readCodexLimits(): Promise<unknown> {
   let expected = 1
-  const initialize = { method: "initialize", id: 1, params: { clientInfo: { name: "plan_usage", version: "1.3.0" } } }
+  const initialize = { method: "initialize", id: 1, params: { clientInfo: { name: "plan_usage", version: manifest.version } } }
   return readReply("codex", ["app-server", "--listen", "stdio://"], initialize, (message, send) => {
     if (message?.id !== expected || message.method) return
     if (message.error || !message.result) throw new Error("Codex RPC failed")

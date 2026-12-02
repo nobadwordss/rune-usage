@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Test the server plugin
+        run: node --test server/*.test.mjs
+
+      - name: Package the Rune desktop plugin
+        run: |
+          version="${TAG#v}"
+          test "$version" = "$(sed -n 's/^version = "\(.*\)"/\1/p' rune/plan-usage/plugin.toml)"
+          test "$version" = "$(node -p 'require("./server/package.json").version')"
+          archive="$RUNNER_TEMP/rune-usage-desktop-$version.zip"
+          git archive --format=zip --output="$archive" HEAD:rune plan-usage
+          unzip -tq "$archive"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#v}"
+          archive="$RUNNER_TEMP/rune-usage-desktop-$version.zip"
+          notes=$(cat <<EOF
+          ## Install
+
+          1. **OpenCode server:** Run \`opencode plugin add 'github:$GITHUB_REPOSITORY#$TAG::path:server'\`.
+          2. **Rune desktop:** Download \`${archive##*/}\` below and extract \`plan-usage/\` into [Rune's plugin directory]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/README.md#2-rune-desktop). Reopen Rune and choose **Enable** when asked.
+
+          Both parts are built from \`$TAG\`. To update, remove the previous Usage server package entry before running the new command, and replace the desktop plugin folder with the one from this ZIP.
+          EOF
+          )
+          if [[ "$(git cat-file -t "$TAG")" == tag ]]; then
+            changes=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG")
+            notes="$notes"$'\n\n'"$changes"
+          fi
+
+          case "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)" in
+            true)
+              gh release upload "$TAG" "$archive" --clobber
+              gh release edit "$TAG" --draft=false --latest
+              ;;
+            false)
+              ;;
+            *)
+              gh release create "$TAG" "$archive" --verify-tag --latest \
+                --title "Rune Usage $version" --notes "$notes" --generate-notes
+              ;;
+          esac
